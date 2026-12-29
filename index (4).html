@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AVRORA VR showroom</title>
+<meta name="claude:search" content="Prohlížeč 3D interiéru pro VR brýle i počítač. Návrh obýváku si projdete ve skutečném měřítku a měníte materiály podlahy, stěn, pohovky, nábytku a koberce, přepínáte den a večer a načtete vlastní model GLB. Vypadá jako showroom s panelem vzorníků materiálů vedle 3D pohledu.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f8f5ee,#1b1916);--ink:light-dark(#201d19,#f1ece2);--mute:light-dark(#6b645a,#a9a196);--line:light-dark(#e2dccf,#35312b);--acc:#5b6b4a;--card:light-dark(#fffdf8,#24211d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Jost,system-ui,sans-serif;overflow:hidden}
+button{font:inherit;cursor:pointer}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.165.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.165.0/examples/jsm/"}}</script>
+</head>
+<body>
+<style>
+#wrap{display:grid;grid-template-columns:minmax(0,1fr) 340px;height:100vh}
+#view{position:relative;background:#cfd8de}
+#view canvas{display:block;width:100%;height:100%;touch-action:none}
+#load{position:absolute;inset:0;display:grid;place-items:center;color:#201d19;font-size:18px}
+#tip{position:absolute;left:14px;bottom:14px;background:rgba(32,29,25,.78);color:#f8f5ee;padding:8px 12px;border-radius:10px;font-size:13px;max-width:440px}
+aside{border-left:1px solid var(--line);overflow-y:auto;padding:18px 18px 28px;display:flex;flex-direction:column;gap:16px}
+aside h1{font-size:22px;line-height:1.1;margin:0;font-weight:600}
+aside h1 small{display:block;font-size:13px;font-weight:400;color:var(--mute);margin-top:4px}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.btn{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.btn.main{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+.btn:focus-visible,.sw:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.btn[disabled]{opacity:.5;cursor:default}
+h2{font-size:15px;margin:0 0 8px;font-weight:600}
+.slot{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px}
+.slot.on{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc) inset}
+.slot b{font-weight:600}.slot span{color:var(--mute);font-size:13px;margin-left:6px}
+.sws{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.sw{width:38px;height:38px;border-radius:50%;border:2px solid var(--line);background-size:cover;background-position:center;padding:0}
+.sw.on{border-color:var(--acc);box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--acc)}
+.scale{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:13px;color:var(--mute)}
+.scale input{flex:1}
+#sum{white-space:pre-wrap;font-size:13px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;margin:0 0 8px}
+.note{font-size:13px;color:var(--mute);margin:0}
+label.file{display:inline-flex;align-items:center}
+label.file input{position:absolute;opacity:0;width:1px;height:1px}
+@media(max-width:800px){#wrap{grid-template-columns:1fr;grid-template-rows:55vh minmax(0,1fr)}aside{border-left:0;border-top:1px solid var(--line)}}
+</style>
+<div id="wrap">
+<div id="view"><div id="load">Načítám 3D…</div><div id="tip">Klikni na předmět a vyber materiál vpravo. Táhni myší pro otáčení, kolečkem přibliž.</div></div>
+<aside>
+<h1>AVRORA VR showroom<small id="proj">Ukázkový obývák · ukázková data</small></h1>
+<div class="row">
+<button class="btn main" id="vr" disabled>VR nedostupné</button>
+<button class="btn" id="day">Večer</button>
+</div>
+<div class="row">
+<button class="btn" id="eye">Pohled z očí</button>
+<button class="btn" id="top">Shora</button>
+<button class="btn" id="shot">Uložit obrázek</button>
+</div>
+<section><h2>Materiály</h2><div id="slots"></div></section>
+<section><h2>Výběr klienta</h2><pre id="sum"></pre><button class="btn" id="copy">Kopírovat výběr</button></section>
+<section><h2>Vlastní model</h2>
+<p class="note">Nahraj .glb z 3ds Maxu. Měnit jde materiály pojmenované např. PODLAHA, STENA, POHOVKA, KOBEREC, DREVO, KOV.</p>
+<div class="row" style="margin-top:8px"><label class="btn file">Načíst .glb<input type="file" id="file" accept=".glb,.gltf"></label><button class="btn" id="demo">Zpět na ukázku</button></div>
+</section>
+<section><h2>Ovládání ve VR</h2>
+<p class="note">Spoušť (ukazováček): další materiál předmětu, na který míříš · Úchop (prostředníček): teleport na místo na podlaze · Páčka vpravo/vlevo: otočení · Tlačítko A/X: den/večer · B/Y: předchozí materiál.</p>
+</section>
+</aside>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
+{
+const $=id=>document.getElementById(id);
+const view=$('view');
+
+// ---------- renderer / scene ----------
+const renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure=1.0;
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.xr.enabled=true;
+renderer.xr.setReferenceSpaceType('local-floor');
+view.prepend(renderer.domElement);
+
+const scene=new THREE.Scene();
+scene.background=new THREE.Color('#dfe8ee');
+const pmrem=new THREE.PMREMGenerator(renderer);
+scene.environment=pmrem.fromScene(new RoomEnvironment(),0.04).texture;
+
+const rig=new THREE.Group();scene.add(rig);
+const camera=new THREE.PerspectiveCamera(60,1,0.05,200);
+rig.add(camera);
+const controls=new OrbitControls(camera,renderer.domElement);
+controls.enableDamping=true;
+
+const hemi=new THREE.HemisphereLight('#fff6ea','#8a7a66',0.6);scene.add(hemi);
+const sun=new THREE.DirectionalLight('#fff1dc',2.6);
+sun.position.set(6,5,-1);sun.castShadow=true;
+sun.shadow.mapSize.set(1024,1024);
+Object.assign(sun.shadow.camera,{left:-5,right:5,top:5,bottom:-5,near:.5,far:20});
+sun.shadow.bias=-0.0005;scene.add(sun);
+const lamp=new THREE.PointLight('#ffc98a',0,8,1.6);lamp.castShadow=true;lamp.shadow.mapSize.set(512,512);scene.add(lamp);
+
+// ---------- procedural textures ----------
+let seed=7;const rnd=()=>{seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+const hex=c=>new THREE.Color(c);
+const mix=(a,b,t)=>'#'+hex(a).lerp(hex(b),t).getHexString();
+function canvasTex(size,draw){const c=document.createElement('canvas');c.width=c.height=size;const g=c.getContext('2d');draw(g,size);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=8;return t}
+function wood(a,b,rows=8,seams=true){return canvasTex(1024,(g,s)=>{const h=s/rows;for(let r=0;r<rows;r++){let x=-rnd()*s*.6;while(x<s){const w=seams?s*(.45+rnd()*.5):s*2;g.save();g.beginPath();g.rect(x,r*h,w,h);g.clip();g.fillStyle=mix(a,b,rnd()*.7);g.fillRect(x,r*h,w,h);for(let k=0;k<(seams?22:180);k++){g.strokeStyle=`rgba(40,20,5,${.03+rnd()*.07})`;g.lineWidth=.6+rnd()*2;g.beginPath();const y=r*h+rnd()*h,ph=rnd()*9;g.moveTo(x,y);for(let xx=x;xx<x+w;xx+=24)g.lineTo(xx,y+Math.sin(xx*.006+ph)*(seams?3:14));g.stroke()}g.restore();if(seams){g.fillStyle='rgba(30,15,5,.35)';g.fillRect(x,r*h,2,h)}x+=w}if(seams){g.fillStyle='rgba(30,15,5,.35)';g.fillRect(0,r*h,s,2)}}})}
+function concrete(c){return canvasTex(512,(g,s)=>{g.fillStyle=c;g.fillRect(0,0,s,s);for(let i=0;i<40;i++){const x=rnd()*s,y=rnd()*s,r=30+rnd()*120,gr=g.createRadialGradient(x,y,0,x,y,r);gr.addColorStop(0,`rgba(${rnd()<.5?0:255},${rnd()<.5?0:255},${rnd()<.5?0:255},0)`);gr.addColorStop(0,rnd()<.5?'rgba(0,0,0,.06)':'rgba(255,255,255,.07)');gr.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=gr;g.fillRect(0,0,s,s)}for(let i=0;i<9000;i++){g.fillStyle=rnd()<.5?'rgba(0,0,0,.08)':'rgba(255,255,255,.1)';g.fillRect(rnd()*s,rnd()*s,1.5,1.5)}})}
+function terrazzo(c,chips){return canvasTex(512,(g,s)=>{g.fillStyle=c;g.fillRect(0,0,s,s);for(let i=0;i<520;i++){g.fillStyle=chips[i%chips.length];g.beginPath();const x=rnd()*s,y=rnd()*s,r=2+rnd()*rnd()*14,n=5+(rnd()*3|0);for(let k=0;k<n;k++){const a=k/n*6.283,rr=r*(.6+rnd()*.5);g.lineTo(x+Math.cos(a)*rr,y+Math.sin(a)*rr)}g.fill()}})}
+function fabric(c){return canvasTex(256,(g,s)=>{g.fillStyle=c;g.fillRect(0,0,s,s);for(let i=0;i<s;i+=3){g.fillStyle=`rgba(0,0,0,${.04+rnd()*.05})`;g.fillRect(0,i,s,1);g.fillStyle=`rgba(255,255,255,${.03+rnd()*.04})`;g.fillRect(i,0,1,s)}for(let i=0;i<2500;i++){g.fillStyle=rnd()<.5?'rgba(0,0,0,.06)':'rgba(255,255,255,.06)';g.fillRect(rnd()*s,rnd()*s,2,1)}})}
+function rug(a,b){return canvasTex(512,(g,s)=>{g.fillStyle=a;g.fillRect(0,0,s,s);g.strokeStyle=b;g.lineWidth=14;g.strokeRect(30,30,s-60,s-60);g.lineWidth=4;g.strokeRect(58,58,s-116,s-116);g.globalAlpha=.25;g.fillStyle=b;for(let y=90;y<s-90;y+=36)for(let x=90;x<s-90;x+=36)if((x+y)/36%2<1)g.fillRect(x,y,12,12);g.globalAlpha=1;for(let i=0;i<6000;i++){g.fillStyle=rnd()<.5?'rgba(0,0,0,.05)':'rgba(255,255,255,.06)';g.fillRect(rnd()*s,rnd()*s,2,2)}})}
+function art(){return canvasTex(512,(g,s)=>{g.fillStyle='#efe7da';g.fillRect(0,0,s,s);const cs=['#c0704f','#5b6b4a','#d9a7a0','#2e3b55','#e0b45a'];for(let i=0;i<7;i++){g.fillStyle=cs[i%5];g.globalAlpha=.85;g.beginPath();g.arc(rnd()*s,rnd()*s,40+rnd()*110,0,6.283);g.fill()}g.globalAlpha=1})}
+
+// ---------- material library ----------
+const P=(n,o)=>({n,...o});
+const LIB={
+ floor:[P('Dub světlý',{t:()=>wood('#cfae82','#a8835a'),r:.55}),P('Ořech',{t:()=>wood('#6e4b33','#4a3121'),r:.5}),P('Beton stěrka',{t:()=>concrete('#a3a09a'),r:.8}),P('Terazzo',{t:()=>terrazzo('#ebe5dc',['#c0704f','#8a8f86','#2f2f2f','#d9cbb6']),r:.35}),P('Dub kouřový',{t:()=>wood('#8c7358','#5d4a37'),r:.55})],
+ wall:[P('Teplá bílá',{c:'#f1ede5'}),P('Pudrová růžová',{c:'#e8c6bf'}),P('Šalvějová',{c:'#a9b59c'}),P('Terakota',{c:'#c07150'}),P('Půlnoční modrá',{c:'#2f3c56'})],
+ fabric:[P('Béžový len',{t:()=>fabric('#cdbfa8'),r:.95}),P('Smaragdový samet',{t:()=>fabric('#1f5a46'),r:.6,sheen:1}),P('Šedé bouclé',{t:()=>fabric('#8f8c88'),r:1}),P('Pudrová růžová',{t:()=>fabric('#dba9a2'),r:.85,sheen:1}),P('Koňaková kůže',{c:'#8a4b2a',r:.42})],
+ wood:[P('Dub',{t:()=>wood('#cfae82','#ad8a60',1,false),r:.5}),P('Ořech',{t:()=>wood('#6e4b33','#4c3324',1,false),r:.45}),P('Černý lak',{c:'#161616',r:.22}),P('Bílý mat',{c:'#ece9e3',r:.7}),P('Olivová',{c:'#5b6b4a',r:.6})],
+ rug:[P('Krémový',{t:()=>rug('#e9e0d0','#b9a888'),r:1}),P('Terakota',{t:()=>rug('#c4805f','#7c3f27'),r:1}),P('Olivový',{t:()=>rug('#7d8668','#3f4734'),r:1}),P('Modrý',{t:()=>rug('#3b4a66','#c9b48a'),r:1})],
+ metal:[P('Mosaz',{c:'#b8925a',r:.3,m:1}),P('Černý kov',{c:'#1d1d1d',r:.45,m:.8}),P('Chrom',{c:'#d9dcdf',r:.12,m:1}),P('Bílý kov',{c:'#eeeeea',r:.5,m:.3})]
+};
+const CAT_RX=[['floor',/PODLAH|FLOOR|PARKET|DLAZ|DLAŽ|VINYL/],['wall',/STEN|STĚN|WALL|ZED|ZEĎ|STROP|CEIL|OMIT|OMÍT/],['rug',/KOBER|RUG|CARPET/],['fabric',/POHOV|SOFA|KRES|KŘES|CHAIR|LATK|LÁTK|FABRIC|CALOUN|ČALOUN|TEXTIL|POLST|POLŠT|ZAVES|ZÁVĚS/],['metal',/KOV|METAL|MOSAZ|BRASS|CHROM|STEEL|OCEL/],['wood',/DREV|DŘEV|WOOD|DVIR|DVEŘ|SKRIN|SKŘÍŇ|STUL|STŮL|STOL|NABYT|NÁBYT|CABIN|TABLE|DOOR|DYH|LINK|KUCH/]];
+const texCache=new Map();
+function baseTex(cat,i){const k=cat+i;if(!texCache.has(k))texCache.set(k,LIB[cat][i].t());return texCache.get(k)}
+function makeMat(slot,i){
+ const v=slot.vars[i];
+ if(v.orig)return v.orig;
+ const m=new THREE.MeshStandardMaterial({color:v.c||'#ffffff',roughness:v.r??.9,metalness:v.m||0});
+ if(v.t){const t=baseTex(slot.cat,v.li).clone();t.needsUpdate=true;t.repeat.set(slot.rep*slot.scale,slot.rep*slot.scale);m.map=t}
+ m.name=slot.key;return m;
+}
+function swatch(cat,v){
+ if(v.orig){const c=v.orig.color?'#'+v.orig.color.getHexString():'#ccc';const img=v.orig.map?.image;if(img&&img.width){try{const c2=document.createElement('canvas');c2.width=c2.height=64;c2.getContext('2d').drawImage(img,0,0,64,64);return`url(${c2.toDataURL()})`}catch(e){}}return c}
+ if(v.t){const img=baseTex(cat,v.li).image;const c2=document.createElement('canvas');c2.width=c2.height=64;const g=c2.getContext('2d');g.drawImage(img,0,0,img.width/2,img.height/2,0,0,64,64);return`url(${c2.toDataURL()})`}
+ return v.c;
+}
+
+// ---------- slots ----------
+let slots=[];let selected=null;
+const LABEL={floor:'Podlaha',wall:'Stěny',fabric:'Čalounění',wood:'Nábytek',rug:'Koberec',metal:'Kov'};
+function newSlot(key,label,cat,rep,orig){
+ const vars=LIB[cat].map((v,li)=>({...v,li}));
+ if(orig)vars.unshift({n:'Originál',orig});
+ const s={key,label,cat,rep,scale:1,vars,idx:0,meshes:[]};
+ slots.push(s);return s;
+}
+function applySlot(s){
+ const m=makeMat(s,s.idx);
+ for(const {mesh,i} of s.meshes){if(Array.isArray(mesh.material)){mesh.material[i]=m}else mesh.material=m}
+}
+function setVar(s,i){s.idx=(i+s.vars.length)%s.vars.length;applySlot(s);renderPanel();flash(s);hud(s)}
+function flash(s){
+ const ms=new Set(s.meshes.map(({mesh,i})=>Array.isArray(mesh.material)?mesh.material[i]:mesh.material));
+ ms.forEach(m=>{if(!m.emissive)return;m.emissive.set('#5b6b4a');m.emissiveIntensity=.5});
+ setTimeout(()=>ms.forEach(m=>{if(m.emissive){m.emissive.set('#000');m.emissiveIntensity=1}}),350);
+}
+
+// ---------- panel ----------
+function renderPanel(){
+ $('slots').innerHTML=slots.map((s,si)=>`<div class="slot${s===selected?' on':''}" data-s="${si}"><b>${esc(s.label)}</b><span>${esc(s.vars[s.idx].n)}</span>
+ <div class="sws">${s.vars.map((v,vi)=>`<button class="sw${vi===s.idx?' on':''}" data-s="${si}" data-v="${vi}" title="${esc(v.n)}" aria-label="${esc(s.label)}: ${esc(v.n)}" style="background:${swatch(s.cat,v)};background-size:cover"></button>`).join('')}</div>
+ ${s.vars[s.idx].t?`<label class="scale">Měřítko vzoru<input type="range" min="0.25" max="4" step="0.25" value="${s.scale}" data-sc="${si}"></label>`:''}</div>`).join('')||'<p class="note">V modelu nejsou pojmenované materiály k výměně.</p>';
+ $('sum').textContent=summary();
+}
+const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function summary(){return projName+'\n'+slots.map(s=>`${s.label}: ${s.vars[s.idx].n}`).join('\n')}
+$('slots').addEventListener('click',e=>{
+ const b=e.target.closest('.sw');if(b){const s=slots[+b.dataset.s];selected=s;setVar(s,+b.dataset.v);return}
+ const d=e.target.closest('.slot');if(d&&!e.target.closest('input')){selected=slots[+d.dataset.s];renderPanel();flash(selected)}
+});
+$('slots').addEventListener('input',e=>{const i=e.target.dataset.sc;if(i==null)return;const s=slots[+i];s.scale=+e.target.value;applySlot(s)});
+$('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(summary());$('copy').textContent='Zkopírováno'}catch(e){$('copy').textContent='Označ text a zkopíruj ručně'}setTimeout(()=>$('copy').textContent='Kopírovat výběr',2000)});
+
+// ---------- demo room ----------
+let content=new THREE.Group();scene.add(content);
+let projName='Ukázkový obývák';
+let eyeView={p:[1.8,1.6,1.7],t:[-0.5,1.0,-1.3]},topView={p:[0,8,0.01],t:[0,0,0]};
+const ceilings=[];
+function add(geo,mat,pos,parent=content){const m=new THREE.Mesh(geo,mat);m.position.set(...pos);m.castShadow=m.receiveShadow=true;parent.add(m);return m}
+function bind(slot,mesh){slot.meshes.push({mesh,i:0});mesh.userData.slot=slot}
+function buildDemo(){
+ const W=5,D=4.5,H=2.7;
+ const sF=newSlot('PODLAHA','Podlaha','floor',W/1.6),sW=newSlot('STENY','Stěny','wall',1),sS=newSlot('POHOVKA','Pohovka','fabric',4),sT=newSlot('NABYTEK','Nábytek','wood',1),sR=newSlot('KOBEREC','Koberec','rug',1),sM=newSlot('KOV','Svítidlo a kov','metal',1);
+ const tmp=new THREE.MeshStandardMaterial();
+ const floor=add(new THREE.PlaneGeometry(W,D),tmp,[0,0,0]);floor.rotation.x=-Math.PI/2;floor.castShadow=false;bind(sF,floor);
+ const ceil=add(new THREE.PlaneGeometry(W,D),new THREE.MeshStandardMaterial({color:'#f4f2ee',roughness:.95}),[0,H,0]);ceil.rotation.x=Math.PI/2;ceilings.push(ceil);
+ const wall=(w,h,pos,ry)=>{const m=add(new THREE.BoxGeometry(w,h,.12),tmp,pos);m.rotation.y=ry;bind(sW,m);return m};
+ wall(W+.24,H,[0,H/2,-D/2-.06],0);
+ wall(W+.24,H,[0,H/2,D/2+.06],0);
+ wall(D,H,[-W/2-.06,H/2,0],Math.PI/2);
+ // right wall with window (z -1.3..0.7, y 0.85..2.35)
+ const z0=-1.3,z1=.7,y0=.85,y1=2.35,x=W/2+.06;
+ wall(z0+D/2,H,[x,H/2,(-D/2+z0)/2],Math.PI/2);
+ wall(D/2-z1,H,[x,H/2,(z1+D/2)/2],Math.PI/2);
+ wall(z1-z0,y0,[x,y0/2,(z0+z1)/2],Math.PI/2);
+ wall(z1-z0,H-y1,[x,(y1+H)/2,(z0+z1)/2],Math.PI/2);
+ const glass=add(new THREE.PlaneGeometry(z1-z0,y1-y0),new THREE.MeshStandardMaterial({color:'#bcd6ea',transparent:true,opacity:.18,roughness:.05}),[x,(y0+y1)/2,(z0+z1)/2]);glass.rotation.y=-Math.PI/2;glass.castShadow=false;glass.userData.glass=true;
+ // window frame (metal slot)
+ const fr=(w,h,pos)=>{const m=add(new THREE.BoxGeometry(.06,h,w),tmp,pos);bind(sM,m)};
+ fr(z1-z0+.08,.06,[x-.02,y0,(z0+z1)/2]);fr(z1-z0+.08,.06,[x-.02,y1,(z0+z1)/2]);fr(.06,y1-y0,[x-.02,(y0+y1)/2,z0]);fr(.06,y1-y0,[x-.02,(y0+y1)/2,z1]);fr(.04,y1-y0,[x-.02,(y0+y1)/2,(z0+z1)/2]);
+ // sofa
+ const sx=-.4,sz=-1.62,rb=(w,h,d,pos)=>{const m=add(new RoundedBoxGeometry(w,h,d,3,.05),tmp,pos);bind(sS,m);return m};
+ rb(2.3,.36,.95,[sx,.24,sz]);rb(2.3,.5,.24,[sx,.62,sz-.36]);rb(.22,.56,.95,[sx-1.04,.34,sz]);rb(.22,.56,.95,[sx+1.04,.34,sz]);
+ rb(.92,.16,.72,[sx-.47,.5,sz+.08]);rb(.92,.16,.72,[sx+.47,.5,sz+.08]);rb(.55,.4,.16,[sx-.6,.72,sz-.2]).rotation.x=-.25;rb(.55,.4,.16,[sx+.6,.72,sz-.2]).rotation.x=-.25;
+ for(const lx of[-1.05,1.05])for(const lz of[-.38,.38]){const l=add(new THREE.CylinderGeometry(.02,.02,.07),tmp,[sx+lx,.035,sz+lz]);bind(sM,l)}
+ // coffee table
+ const tt=add(new RoundedBoxGeometry(1.15,.05,.62,2,.02),tmp,[sx,.4,-.5]);bind(sT,tt);
+ const sh=add(new THREE.BoxGeometry(1.05,.02,.52),tmp,[sx,.14,-.5]);bind(sT,sh);
+ for(const lx of[-.53,.53])for(const lz of[-.27,.27]){const l=add(new THREE.CylinderGeometry(.015,.015,.38),tmp,[sx+lx,.19,-.5+lz]);bind(sM,l)}
+ // rug
+ const r=add(new THREE.BoxGeometry(2.8,.012,1.9),tmp,[sx,.006,-.75]);r.castShadow=false;bind(sR,r);
+ // sideboard on left wall
+ const sb=add(new THREE.BoxGeometry(.45,.62,1.9),tmp,[-W/2+.235,.41,.55]);bind(sT,sb);
+ for(const dz of[-.475,0,.475]){const g=add(new THREE.BoxGeometry(.004,.5,.004),new THREE.MeshStandardMaterial({color:'#222'}),[-W/2+.462,.41,.55+dz]);g.castShadow=false}
+ for(const dz of[-.6,.6])for(const dx of[-.15,.15]){const l=add(new THREE.CylinderGeometry(.015,.015,.1),tmp,[-W/2+.235+dx,.05,.55+dz]);bind(sM,l)}
+ // vase + plant (fixed)
+ add(new THREE.CylinderGeometry(.09,.07,.28,24),new THREE.MeshStandardMaterial({color:'#e9e2d6',roughness:.4}),[-W/2+.24,.86,1.2]);
+ const pot=add(new THREE.CylinderGeometry(.2,.16,.42,24),new THREE.MeshStandardMaterial({color:'#b86a4b',roughness:.8}),[1.95,.21,-1.75]);
+ for(let i=0;i<9;i++){const f=add(new THREE.SphereGeometry(.18+rnd()*.12,12,10),new THREE.MeshStandardMaterial({color:mix('#3f5a35','#6f8c55',rnd()),roughness:.8}),[1.95+(rnd()-.5)*.45,.75+rnd()*.7,-1.75+(rnd()-.5)*.45]);f.scale.y=1.3}
+ // art over sofa
+ const a=add(new THREE.BoxGeometry(1.1,.75,.03),new THREE.MeshStandardMaterial({map:art(),roughness:.8}),[sx,1.6,-D/2+.03]);a.castShadow=false;
+ // pendant lamp
+ const cord=add(new THREE.CylinderGeometry(.004,.004,.55),new THREE.MeshStandardMaterial({color:'#222'}),[sx,H-.275,-.5]);cord.castShadow=false;
+ const shade=add(new THREE.CylinderGeometry(.06,.26,.26,40,1,true),tmp,[sx,H-.68,-.5]);shade.material.side=THREE.DoubleSide;bind(sM,shade);shade.castShadow=false;
+ bulb=add(new THREE.SphereGeometry(.05,16,12),new THREE.MeshStandardMaterial({color:'#fff',emissive:'#ffcf8f',emissiveIntensity:0}),[sx,H-.72,-.5]);bulb.castShadow=false;
+ lamp.position.set(sx,H-.82,-.5);
+ slots.forEach(s=>{s.idx=0;applySlot(s)});
+ // shade double side after slot material applied
+ for(const s of slots)s.meshes.forEach(({mesh})=>{if(mesh===shade)mesh.material.side=THREE.DoubleSide});
+ eyeView={p:[1.8,1.6,1.75],t:[-.5,1.0,-1.3]};topView={p:[0,8.5,.01],t:[0,0,0]};
+ sun.position.set(6,4.2,-.3);sun.target.position.set(0,0,-.3);scene.add(sun.target);
+}
+let bulb=null;
+
+// ---------- GLB ----------
+const loader=new GLTFLoader();
+function clearContent(){scene.remove(content);content.traverse(o=>{o.geometry?.dispose?.()});content=new THREE.Group();scene.add(content);slots=[];selected=null;ceilings.length=0;bulb=null}
+function useGLTF(gltf,name){
+ clearContent();
+ const root=gltf.scene;
+ const box=new THREE.Box3().setFromObject(root),size=box.getSize(new THREE.Vector3());
+ const big=Math.max(size.x,size.y,size.z);
+ const k=big>400?0.001:big>40?0.01:1;root.scale.setScalar(k);
+ box.setFromObject(root);const c=box.getCenter(new THREE.Vector3());
+ root.position.x-=c.x;root.position.z-=c.z;root.position.y-=box.min.y;
+ content.add(root);
+ const byKey=new Map();
+ root.traverse(o=>{if(!o.isMesh)return;o.castShadow=o.receiveShadow=true;
+  const arr=Array.isArray(o.material)?o.material:[o.material];
+  arr.forEach((m,i)=>{const nm=(m.name||'').toUpperCase();const hit=CAT_RX.find(([,rx])=>rx.test(nm));if(!hit)return;
+   if(/STROP|CEIL/.test(nm))ceilings.push(o);
+   let s=byKey.get(nm);if(!s){s=newSlot(nm,pretty(m.name),hit[0],1,m);byKey.set(nm,s)}
+   s.meshes.push({mesh:o,i});o.userData.slot=s})});
+ slots.sort((a,b)=>Object.keys(LABEL).indexOf(a.cat)-Object.keys(LABEL).indexOf(b.cat));
+ box.setFromObject(root);const sz=box.getSize(new THREE.Vector3());
+ eyeView={p:[sz.x*.3,1.6,sz.z*.3],t:[-sz.x*.2,1.1,-sz.z*.2]};topView={p:[0,Math.max(sz.x,sz.z)*1.5+2,.01],t:[0,0,0]};
+ sun.position.set(sz.x,Math.max(sz.y,3)*1.6,sz.z*.4);
+ const r=Math.max(sz.x,sz.z)/2+1;Object.assign(sun.shadow.camera,{left:-r,right:r,top:r,bottom:-r,far:r*6});sun.shadow.camera.updateProjectionMatrix();
+ projName=name;$('proj').textContent=name;
+ setView(eyeView);renderPanel();
+ $('tip').textContent=slots.length?`Načteno: ${slots.length} materiálů k výměně. Klikni na předmět.`:'Model načten, ale žádný materiál se nejmenuje jako PODLAHA, STENA, POHOVKA… Přejmenuj materiály v 3ds Maxu.';
+}
+const pretty=n=>{const t=String(n||'').replace(/[_-]+/g,' ').trim().toLowerCase();return t.charAt(0).toUpperCase()+t.slice(1)};
+$('file').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;$('tip').textContent='Načítám '+f.name+'…';
+ try{const buf=await f.arrayBuffer();loader.parse(buf,'',g=>useGLTF(g,f.name.replace(/\.(glb|gltf)$/i,'')),err=>{$('tip').textContent='Model se nepodařilo načíst: '+err.message})}catch(err){$('tip').textContent='Chyba: '+err.message}
+ e.target.value=''});
+$('demo').addEventListener('click',()=>{clearContent();projName='Ukázkový obývák';$('proj').textContent='Ukázkový obývák · ukázková data';buildDemo();setView(eyeView);renderPanel();setDay(true)});
+
+// ---------- views / day ----------
+function setView(v){camera.position.set(...v.p);controls.target.set(...v.t);controls.update();ceilings.forEach(c=>c.visible=v!==topView)}
+$('eye').onclick=()=>setView(eyeView);$('top').onclick=()=>setView(topView);
+let isDay=true;
+function setDay(d){isDay=d;sun.intensity=d?2.6:0;hemi.intensity=d?.6:.05;scene.environmentIntensity=d?1:.12;scene.background.set(d?'#dfe8ee':'#141a26');lamp.intensity=d?0:14;if(bulb)bulb.material.emissiveIntensity=d?0:4;renderer.toneMappingExposure=d?1:1.25;$('day').textContent=d?'Večer':'Den'}
+$('day').onclick=()=>setDay(!isDay);
+$('shot').onclick=()=>{try{const a=document.createElement('a');a.href=renderer.domElement.toDataURL('image/jpeg',.92);a.download=projName.replace(/\s+/g,'_')+'.jpg';a.click()}catch(e){$('tip').textContent='Obrázek nejde uložit v tomto okně. Otevři aplikaci ze svého webu.'}};
+
+// ---------- picking (desktop) ----------
+const ray=new THREE.Raycaster(),ndc=new THREE.Vector2();let down=null;
+renderer.domElement.addEventListener('pointerdown',e=>down=[e.clientX,e.clientY]);
+renderer.domElement.addEventListener('pointerup',e=>{if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>6)return;
+ const r=renderer.domElement.getBoundingClientRect();ndc.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(ndc,camera);
+ const h=ray.intersectObjects(content.children,true).find(h=>h.object.visible&&!h.object.userData.glass);
+ const s=h&&findSlot(h.object);if(s){selected=s;renderPanel();flash(s);document.querySelector('.slot.on')?.scrollIntoView({block:'nearest',behavior:'smooth'})}});
+function findSlot(o){while(o){if(o.userData.slot)return o.userData.slot;o=o.parent}return null}
+
+// ---------- VR ----------
+const vrBtn=$('vr');
+if(navigator.xr){navigator.xr.isSessionSupported('immersive-vr').then(ok=>{if(ok){vrBtn.disabled=false;vrBtn.textContent='Vstoupit do VR'}}).catch(()=>{})}
+let session=null;
+vrBtn.onclick=async()=>{
+ if(session){session.end();return}
+ try{session=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor','bounded-floor']});
+  session.addEventListener('end',()=>{session=null;vrBtn.textContent='Vstoupit do VR';rig.position.set(0,0,0);rig.rotation.set(0,0,0);setView(eyeView)});
+  await renderer.xr.setSession(session);vrBtn.textContent='Ukončit VR';
+  rig.position.set(eyeView.p[0],0,eyeView.p[2]);rig.lookAt(eyeView.t[0],0,eyeView.t[2]);rig.rotateY(Math.PI);
+ }catch(e){$('tip').textContent='VR se nepodařilo spustit: '+e.message}
+};
+// HUD
+const hc=document.createElement('canvas');hc.width=512;hc.height=200;const hg=hc.getContext('2d');const htex=new THREE.CanvasTexture(hc);htex.colorSpace=THREE.SRGBColorSpace;
+const hudMesh=new THREE.Mesh(new THREE.PlaneGeometry(.22,.086),new THREE.MeshBasicMaterial({map:htex,transparent:true}));
+function hud(s){hg.clearRect(0,0,512,200);hg.fillStyle='rgba(32,29,25,.88)';hg.beginPath();hg.roundRect(0,0,512,200,28);hg.fill();hg.fillStyle='#c9d4b8';hg.font='500 40px Jost,sans-serif';hg.fillText(s?s.label:'AVRORA VR',28,70);hg.fillStyle='#fff';hg.font='600 50px Jost,sans-serif';hg.fillText(s?s.vars[s.idx].n:'Miř a mačkej spoušť',28,140);hg.fillStyle='#a9a196';hg.font='30px Jost,sans-serif';hg.fillText(s?`${s.idx+1} / ${s.vars.length}`:'',28,184);htex.needsUpdate=true}
+hud(null);
+const ctrls=[];const tmpM=new THREE.Matrix4();
+const marker=new THREE.Mesh(new THREE.RingGeometry(.15,.2,32),new THREE.MeshBasicMaterial({color:'#9fbf7a',transparent:true,opacity:.9}));marker.rotation.x=-Math.PI/2;marker.visible=false;scene.add(marker);
+for(let i=0;i<2;i++){
+ const c=renderer.xr.getController(i);rig.add(c);
+ const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3(0,0,-1)]),new THREE.LineBasicMaterial({color:'#ffffff',transparent:true,opacity:.7}));line.scale.z=5;c.add(line);
+ const body=new THREE.Mesh(new THREE.BoxGeometry(.03,.03,.12),new THREE.MeshStandardMaterial({color:'#2a2a2a'}));body.position.z=.04;c.add(body);
+ c.userData={line,hit:null};
+ c.addEventListener('connected',e=>{c.userData.hand=e.data.handedness;if(e.data.handedness==='left'){hudMesh.position.set(0,.07,-.02);hudMesh.rotation.x=-.6;c.add(hudMesh)}});
+ c.addEventListener('selectstart',()=>{const h=c.userData.hit;const s=h&&findSlot(h.object);if(s){selected=s;setVar(s,s.idx+1)}});
+ c.addEventListener('squeezestart',()=>{const h=c.userData.hit;if(h&&h.up){const head=new THREE.Vector3();renderer.xr.getCamera().getWorldPosition(head);rig.position.x+=h.point.x-head.x;rig.position.z+=h.point.z-head.z}});
+ ctrls.push(c);
+}
+const nrm=new THREE.Vector3();
+function vrUpdate(){
+ marker.visible=false;
+ for(const c of ctrls){
+  tmpM.identity().extractRotation(c.matrixWorld);ray.ray.origin.setFromMatrixPosition(c.matrixWorld);ray.ray.direction.set(0,0,-1).applyMatrix4(tmpM);
+  const h=ray.intersectObjects(content.children,true).find(h=>h.object.visible&&!h.object.userData.glass)||null;
+  if(h){nrm.copy(h.face.normal).transformDirection(h.object.matrixWorld);h.up=nrm.y>.7&&h.point.y<.3;c.userData.line.scale.z=h.distance;if(h.up){marker.position.copy(h.point);marker.position.y+=.01;marker.visible=true}}else c.userData.line.scale.z=5;
+  c.userData.hit=h;
+ }
+ // gamepad: snap turn, buttons
+ const s=renderer.xr.getSession();if(!s)return;
+ for(const src of s.inputSources){const gp=src.gamepad;if(!gp)continue;const st=pads[src.handedness]||(pads[src.handedness]={turn:false,b4:false,b5:false});
+  const ax=gp.axes[2]??0;
+  if(Math.abs(ax)>.7&&!st.turn){st.turn=true;const head=new THREE.Vector3();renderer.xr.getCamera().getWorldPosition(head);const a=ax>0?-Math.PI/6:Math.PI/6;const off=rig.position.clone().sub(head).applyAxisAngle(new THREE.Vector3(0,1,0),a);rig.position.set(head.x+off.x,rig.position.y,head.z+off.z);rig.rotation.y+=a}
+  if(Math.abs(ax)<.3)st.turn=false;
+  const b4=!!gp.buttons[4]?.pressed,b5=!!gp.buttons[5]?.pressed;
+  if(b4&&!st.b4)setDay(!isDay);
+  if(b5&&!st.b5&&selected)setVar(selected,selected.idx-1);
+  st.b4=b4;st.b5=b5;}
+}
+const pads={};
+
+// ---------- loop ----------
+function resize(){const w=view.clientWidth,h=view.clientHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()}
+new ResizeObserver(resize).observe(view);
+buildDemo();setView(eyeView);renderPanel();resize();$('load').remove();
+const q=new URLSearchParams(location.search).get('model');
+if(q){$('tip').textContent='Načítám '+q+'…';loader.load(q,g=>useGLTF(g,decodeURIComponent(q.split('/').pop().replace(/\.(glb|gltf)$/i,''))),undefined,e=>{$('tip').textContent='Model '+q+' se nepodařilo načíst.'})}
+renderer.setAnimationLoop(()=>{if(renderer.xr.isPresenting)vrUpdate();else controls.update();renderer.render(scene,camera)});
+}
+</script>
+</body>
+</html>
